@@ -44,7 +44,7 @@ export async function editThreadTags(input: EnvironmentThreadShell) {
     confirmText: m(msg("Save")),
   });
   if (entered === undefined) return;
-  const edits = threadTagEdits(before, parseThreadTags(entered, known));
+  const edits = threadTagEdits(before, parseThreadTags(entered, { current: before, known }));
   if (edits.length === 0) return;
   impactHaptic();
   const results = await Promise.all(

@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  applyThreadTagEdits,
   formatThreadTags,
   knownThreadTags,
   parseThreadTags,
@@ -64,15 +65,18 @@ function ThreadTagsDialog({ thread, close }: { thread: Thread; close: () => void
   const liveKnown = useAtomValue(knownTagsAtom);
   // Kept from the open, so a tag taken off its only thread stays on offer.
   const [known] = useState(liveKnown);
-  const [text, setText] = useState(() => formatThreadTags(thread.tags ?? []));
+  // What the server has as far as this dialog knows: a save can fail for some tags only.
+  const [saved, setSaved] = useState(thread.tags ?? []);
+  const [text, setText] = useState(() => formatThreadTags(saved));
   const [busy, setBusy] = useState(false);
-  const tags = parseThreadTags(text, known);
+  const tags = parseThreadTags(text, { current: saved, known });
 
   const save = async () => {
     if (busy) return;
     setBusy(true);
+    const edits = threadTagEdits(saved, tags);
     const results = await Promise.all(
-      threadTagEdits(thread.tags ?? [], tags).map((edit) =>
+      edits.map((edit) =>
         setTag({
           environmentId: thread.environmentId,
           input: { threadId: thread.id, ...edit },
@@ -81,6 +85,12 @@ function ThreadTagsDialog({ thread, close }: { thread: Thread; close: () => void
     );
     const failure = results.find((result) => result._tag === "Failure");
     if (!failure) return close();
+    setSaved(
+      applyThreadTagEdits(
+        saved,
+        edits.filter((_, index) => results[index]?._tag === "Success"),
+      ),
+    );
     toastManager.add({
       type: "error",
       title: gt`Could not update tags`,

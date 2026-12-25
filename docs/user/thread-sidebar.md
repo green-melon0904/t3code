@@ -114,9 +114,9 @@ An agent can also designate a PR for review when it launches a dedicated thread.
 
 ## Tag threads
 
-Choose **Edit tags…** in a thread's menu (long-press the thread on mobile) and type tags separated by commas, such as `bug, needs review`. On web and desktop, press a tag you already use to add or remove it. Clear the field to remove every tag.
+Choose **Edit tags…** in a thread's menu (long-press the thread on mobile) and type tags separated by commas, such as `bug, needs review`. On web and desktop, press a tag you already use to add or remove it. Put a tag that contains a comma in double quotes. Clear the field to remove every tag.
 
-Tags show on the thread's row. Search for `#bug` to list only threads with a tag that starts with "bug", and add words to narrow it down: `#bug #ui login`. Move or hide **Tags** on the row in **Settings → Sidebar** like any other item. Agents can also tag threads for you.
+Tags show on the thread's row. Search for `#bug` to list only threads with a tag that starts with "bug", and add words to narrow it down: `#bug #ui login`. The added words can be in the title or in messages. To find the text `#bug` itself in messages, put it in double quotes. Move or hide **Tags** on the row in **Settings → Sidebar** like any other item. Agents can also tag threads for you.
 
 ## Find and reference work
 

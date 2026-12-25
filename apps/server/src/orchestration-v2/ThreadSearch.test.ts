@@ -89,6 +89,7 @@ const thread = (
     readonly linkedPullRequest?: ThreadLinkedPullRequest;
     readonly branchPullRequest?: ThreadLinkedPullRequest;
     readonly issues?: ReadonlyArray<ThreadIssueLink>;
+    readonly tags?: ReadonlyArray<string>;
   } = {},
 ): OrchestrationV2DomainEvent => ({
   id: EventId.make(`created:${threadId}`),
@@ -111,6 +112,7 @@ const thread = (
     linkedPullRequest: overrides.linkedPullRequest ?? null,
     branchPullRequest: overrides.branchPullRequest ?? null,
     ...(overrides.issues === undefined ? {} : { issues: overrides.issues }),
+    ...(overrides.tags === undefined ? {} : { tags: overrides.tags }),
     activeProviderThreadId: null,
     ...(overrides.delegatedFrom === undefined ? {} : { delegatedFrom: overrides.delegatedFrom }),
     ...(overrides.departed === true
@@ -1123,6 +1125,44 @@ it.layer(layerTest)("ThreadSearch.searchThreadsWithOlderSettledRows", (it) => {
         [recent],
       );
       assert.deepEqual((yield* searchMessages([])).matches, []);
+    }),
+  );
+});
+
+it.layer(layerTest)("ThreadSearch by tag", (it) => {
+  it.effect("keeps #tag queries to tagged threads, past any number of newer hits elsewhere", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:tags");
+      yield* createProject(project);
+      const tagged = ThreadId.make("thread:tagged");
+      const busy = ThreadId.make("thread:untagged");
+      yield* Effect.forEach(
+        [
+          thread(tagged, project, { title: "Unrelated", tags: ["Bug"] }),
+          message(tagged, "tagged-1", "user", "the zlogin page and 部署 broke"),
+          thread(busy, project, { title: "Busy" }),
+          // More than MESSAGE_HIT_LIMIT, so a filter after the limit would find nothing.
+          ...Array.from({ length: 2_001 }, (_, index) =>
+            message(busy, `untagged-${index}`, "user", "#bug zlogin 部署", { minute: 2 }),
+          ),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+      const found = (query: string) =>
+        search
+          .search({ query, projectIds: [project] })
+          .pipe(Effect.map(({ matches }) => matches.map((match) => match.threadId)));
+      assert.deepEqual(yield* found("#bug zlogin"), [tagged]);
+      assert.deepEqual(yield* found("#bug 部署"), [tagged]);
+      assert.deepEqual(yield* found("#bug"), []);
+      assert.deepEqual(yield* found("#ui zlogin"), []);
+      assert.deepEqual(yield* found('"#bug zlogin"'), [busy]);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP TABLE orchestration_v2_message_search`;
+      assert.deepEqual(yield* found("#bug zlogin"), [tagged]);
     }),
   );
 });

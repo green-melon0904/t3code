@@ -1317,7 +1317,8 @@ const MESSAGE_TOKEN_MIN_LENGTH = 3;
 /**
  * Keep accents: the server index folds Latin accents, and stripping marks breaks Korean/Japanese.
  * Every `long` token must match; `short` tokens only narrow hits. No long tokens means no search.
- * Two CJK characters count as long.
+ * Two CJK characters count as long. "#tag" words name the thread's tags, so they are left out;
+ * an exact query keeps them as text.
  */
 export function messageSearchTokens(query: string): {
   readonly long: ReadonlyArray<string>;
@@ -1327,13 +1328,14 @@ export function messageSearchTokens(query: string): {
   /** The query is in double quotes: only its words together, as typed, match. */
   readonly exact: boolean;
 } {
+  const exact = isExactQuery(query);
   const tokens = unwrapQuery(query)
     // The index stores apostrophes straight, as `indexedMessageText` writes them.
     .replace(CURLY_APOSTROPHES, "'")
     .normalize("NFC")
     .toLowerCase()
     .split(/\s+/)
-    .filter((token) => token.length > 0);
+    .filter((token) => token.length > 0 && (exact || !TAG_WORD.test(token)));
   const searchable = (token: string) => {
     const length = Array.from(token).length;
     return length >= MESSAGE_TOKEN_MIN_LENGTH || (length === 2 && hasCjkWord(token));
@@ -1342,7 +1344,7 @@ export function messageSearchTokens(query: string): {
     long: tokens.filter(searchable),
     short: tokens.filter((token) => !searchable(token)),
     words: tokens,
-    exact: isExactQuery(query),
+    exact,
   };
 }
 
@@ -2198,6 +2200,14 @@ function parseTagQuery(normalizedQuery: string): TagQuery | null {
       : { tags, rest: words.filter((word) => !TAG_WORD.test(word)).join(" ") };
   lastTagQuery = { query: normalizedQuery, parsed };
   return parsed;
+}
+
+/** Whether a thread has every "#tag" the query names, or null when it names none. */
+export function threadTagFilter(
+  query: string,
+): ((tags: ReadonlyArray<string> | undefined) => boolean) | null {
+  const tagQuery = parseTagQuery(foldSearchQuery(query));
+  return tagQuery === null ? null : (tags) => threadTagHint(tagQuery.tags, tags) !== undefined;
 }
 
 /** The first tag the query names, or undefined unless the thread has a tag for each. */

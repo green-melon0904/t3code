@@ -43,7 +43,7 @@ export function editThreadTags(input: EnvironmentThreadShell, m: M) {
     confirmText: m(msg("Save")),
     onConfirm: async (value) => {
       const results = await Promise.all(
-        threadTagEdits(before, parseThreadTags(value, known)).map((edit) =>
+        threadTagEdits(before, parseThreadTags(value, { current: before, known })).map((edit) =>
           runAtomCommand(
             appAtomRegistry,
             threadEnvironment.setTag,
