@@ -37,6 +37,7 @@ import type {
   ProviderUserInputAnswers,
   RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
+import type { ThreadTag } from "@t3tools/contracts/threadTags";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullRequest";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -179,6 +180,11 @@ export interface SetThreadGroupInput extends ThreadCommandInput {
   readonly group: ThreadGroup | null;
   /** The group the caller saw. A thread that changed group since then rejects the edit. */
   readonly expectedGroup?: ThreadGroup | null;
+}
+
+export interface SetThreadTagInput extends ThreadCommandInput {
+  readonly tag: ThreadTag;
+  readonly tagged: boolean;
 }
 
 interface StartThreadBootstrap {
@@ -881,6 +887,18 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
     threadId: input.threadId,
     group: input.group,
     ...(input.expectedGroup === undefined ? {} : { expectedGroup: input.expectedGroup }),
+  });
+});
+
+export const setThreadTag = Effect.fn("EnvironmentCommands.setThreadTag")(function* (
+  input: SetThreadTagInput,
+) {
+  return yield* dispatch({
+    type: "thread.tag.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    tag: input.tag,
+    tagged: input.tagged,
   });
 });
 

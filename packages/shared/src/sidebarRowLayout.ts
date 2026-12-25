@@ -11,6 +11,7 @@ const SIDEBAR_ROW_ITEM_IDS = [
   "terminals",
   "pullRequest",
   "issues",
+  "tags",
   // Stored as "agents" from before it was named; it is the provider running the thread.
   "agents",
   "subagents",
@@ -51,6 +52,7 @@ export const DEFAULT_STORED_SIDEBAR_ROW_LAYOUT: DefaultStoredSidebarRowLayout = 
   middle: ["title"],
   bottom: [
     "environment:wide",
+    "tags",
     "spacer",
     "terminals",
     "subagents",
@@ -119,6 +121,7 @@ export const SIDEBAR_ROW_LAYOUT_GUIDE = [
   "Place every item once, except spacer, which may repeat and fills free space. The title cannot be hidden.",
   'Forms: write "id:form". environment and branch take wide (icon and name) or compact (icon only). title takes truncate (one line) or wrap.',
   '`keep: ["middle", "bottom"]` gives every row the same height. Without it, a line with nothing to show for a thread folds away.',
+  "`tags` is the thread's tags, shown only when it has some.",
   "`agents` is the provider's logo. `time` shows how long ago a thread was active, or its status such as Working.",
   "Each client applies a set once; a later change in that client's Settings wins. `{}` sets the stock layout.",
   "A set replaces the rows on every client, including an arrangement the user made in Settings, which no tool can read. If they arranged rows themselves, or want one device only, set nothing: send them to Settings → Appearance (mobile: Settings → Thread rows).",

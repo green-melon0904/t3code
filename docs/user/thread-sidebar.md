@@ -112,9 +112,15 @@ Merging or closing a PR can settle the thread if you opened it there, checked it
 
 An agent can also designate a PR for review when it launches a dedicated thread. That PR can settle the review thread even in a separate worktree. A fork keeps the PR link but loses the review designation. Asking for a review in an existing thread or having the agent link a PR for context doesn’t give it that designation.
 
+## Tag threads
+
+Choose **Edit tags…** in a thread's menu (long-press the thread on mobile) and type tags separated by commas, such as `bug, needs review`. On web and desktop, press a tag you already use to add or remove it. Put a tag that contains a comma in double quotes. Clear the field to remove every tag.
+
+Tags show on the thread's row. Search for `#bug` to list only threads with a tag that starts with "bug", and add words to narrow it down: `#bug #ui login`. The added words can be in the title or in messages. To find the text `#bug` itself in messages, put it in double quotes. Move or hide **Tags** on the row in **Settings → Sidebar** like any other item. Agents can also tag threads for you.
+
 ## Find and reference work
 
-- **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
+- **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, tag, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
 - **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy link** in the thread menu (or **Copy thread** on mobile) to force a thread link, or **Copy other → Thread ID** for scripts and the `t3` CLI.
 
 ## Usage limits, subagents, and thread details

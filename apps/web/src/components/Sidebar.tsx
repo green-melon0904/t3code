@@ -1,3 +1,4 @@
+import { openThreadTagsDialog } from "./ThreadTagsDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -3540,6 +3541,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
+            return;
+          case "edit-tags":
+            openThreadTagsDialog(thread);
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);

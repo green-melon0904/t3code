@@ -2,6 +2,7 @@ import { graphemeBounds } from "@t3tools/shared/graphemes";
 
 import { IsoDateTime, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ThreadIssueLink } from "@t3tools/contracts/issue";
+import { StoredThreadTags } from "@t3tools/contracts/threadTags";
 import {
   OrchestrationV2AppThreadJson,
   OrchestrationV2ThreadOpens,
@@ -38,6 +39,7 @@ import {
   rankSearchItems,
   messageMatcher,
   scoreThreadSearch,
+  threadTagFilter,
   type ThreadSearchSubject,
 } from "@t3tools/shared/paletteSearch";
 import { scriptNumber } from "@t3tools/shared/scriptNumber";
@@ -110,6 +112,8 @@ const SearchRequest = Schema.Struct({
   projectIds: Schema.NullOr(TokenList),
   /** Threads the caller already lists, left out before the hit limit. */
   excludedThreadIds: TokenList,
+  /** The only threads to search, when the query names tags. */
+  taggedThreadIds: Schema.optional(TokenList),
 });
 const SearchRow = Schema.Struct({
   messageId: MessageId,
@@ -119,6 +123,11 @@ const SearchRow = Schema.Struct({
   text: Schema.String,
   hasSearchText: Schema.Number,
   messageCreatedAt: Schema.NullOr(IsoDateTime),
+});
+
+const TaggedThreadRow = Schema.Struct({
+  threadId: ThreadId,
+  tags: Schema.fromJsonString(StoredThreadTags),
 });
 
 const ThreadOpensRow = Schema.Struct({
@@ -216,7 +225,7 @@ function buildMessageSearch(
   query: string,
   hasIndex: boolean,
   hasCjkIndex: boolean,
-): Omit<typeof SearchRequest.Type, "projectIds" | "excludedThreadIds"> | null {
+): Omit<typeof SearchRequest.Type, "projectIds" | "excludedThreadIds" | "taggedThreadIds"> | null {
   const { long, short, words, exact } = messageSearchTokens(query);
   if (long.length === 0) return null;
   const quoted = (tokens: ReadonlyArray<string>) =>
@@ -456,7 +465,7 @@ export const olderSettledTitleCandidatesQuery = (
     json_extract(
       threads.payload_json,
       '$.title', '$.branch', '$.pullRequests', '$.linkedPullRequest', '$.branchPullRequest',
-      '$.issues', '$.opens', '$.createdAt', '$.createdBy', '$.pinnedAt'
+      '$.issues', '$.opens', '$.createdAt', '$.createdBy', '$.pinnedAt', '$.tags'
     ) AS fields,
     projects.title AS "projectTitle"
   FROM orchestration_v2_projection_threads AS threads
@@ -483,12 +492,21 @@ export const messageHitsQuery = (
     hitLimit,
     projectIds,
     excludedThreadIds,
+    taggedThreadIds,
   }: typeof SearchRequest.Encoded,
 ) => {
   const index = sql.literal(
     cjkMatch === null ? "orchestration_v2_message_search" : "orchestration_v2_message_cjk_search",
   );
   const indexMatch = cjkMatch ?? match;
+  const taggedMessages = sql`
+    SELECT tagged.rowid FROM orchestration_v2_projection_messages AS tagged
+    WHERE tagged.thread_id IN (SELECT value FROM json_each(${taggedThreadIds ?? "[]"}))
+  `;
+  // Applied inside the hit limits, so newer hits in other threads cannot use them up. The + keeps
+  // it a check on each hit: FTS5 would otherwise run the match once per tagged message.
+  const taggedHit =
+    taggedThreadIds === undefined ? sql`` : sql`AND +${index}.rowid IN (${taggedMessages})`;
   const substringMissWithGlob = sql`
     instr(lower(message.text), json_extract(substring.value, '$.token')) = 0
       AND NOT (
@@ -532,7 +550,7 @@ export const messageHitsQuery = (
             -- ascending without first reversing each doclist.
             SELECT ${index}.rowid AS rowid
             FROM ${index}
-            WHERE ${index} MATCH ${indexMatch}
+            WHERE ${index} MATCH ${indexMatch} ${taggedHit}
             LIMIT ${HIT_THREAD_PROBE_LIMIT + 1}
           ),`
     }
@@ -571,15 +589,21 @@ export const messageHitsQuery = (
           INNER JOIN eligible ON eligible.thread_id = messages.thread_id
           WHERE ${indexedMessageCondition(sql)}
             -- A scan reads every message it passes, so it stops at the newest ones.
-            AND messages.rowid > (
-              SELECT coalesce(max(rowid), 0) FROM orchestration_v2_projection_messages
-            ) - ${MESSAGE_SCAN_LIMIT}
+            ${
+              taggedThreadIds === undefined
+                ? sql`AND messages.rowid > (
+                    SELECT coalesce(max(rowid), 0) FROM orchestration_v2_projection_messages
+                  ) - ${MESSAGE_SCAN_LIMIT}`
+                : sql`AND messages.rowid IN (
+                    ${taggedMessages} ORDER BY tagged.rowid DESC LIMIT ${MESSAGE_SCAN_LIMIT}
+                  )`
+            }
         `
         : sql`,
           fts_hits AS (
             SELECT ${index}.rowid AS rowid
             FROM ${index}
-            WHERE ${index} MATCH ${indexMatch}
+            WHERE ${index} MATCH ${indexMatch} ${taggedHit}
             ORDER BY ${index}.rowid DESC
             -- A CJK pair is common, and the words beside it are only checked below: a limit
             -- here would drop an older message holding all of them behind newer ones holding
@@ -736,6 +760,7 @@ const decodeOlderSettledFields = Schema.decodeUnknownEffect(
       IsoDateTime,
       Schema.NullOr(Schema.String),
       Schema.NullOr(Schema.String),
+      Schema.NullOr(StoredThreadTags),
     ]),
   ),
 );
@@ -768,6 +793,7 @@ const decodeTitleCandidateFields = Schema.decodeUnknownEffect(
       appThreadFields.createdBy,
       Schema.NullOr(Schema.DateTimeUtcFromString),
       Schema.NullOr(Schema.Literals(["settled", "active"])),
+      Schema.NullOr(StoredThreadTags),
     ]),
   ),
 );
@@ -920,7 +946,7 @@ export const make = Effect.gen(function* () {
           threads.payload_json,
           '$.id', '$.projectId', '$.title', '$.branch', '$.pullRequests', '$.linkedPullRequest',
           '$.branchPullRequest', '$.issues', '$.opens', '$.createdAt', '$.createdBy', '$.pinnedAt',
-          '$.settledOverride'
+          '$.settledOverride', '$.tags'
         ) END AS fields,
         projects.title AS "projectTitle"
       FROM orchestration_v2_projection_threads AS threads
@@ -957,6 +983,17 @@ export const make = Effect.gen(function* () {
         AND ${searchableThreadCondition(sql, "threads")}
         AND (${projectIds} IS NULL
           OR threads.project_id IN (SELECT value FROM json_each(${projectIds})))
+    `,
+  });
+
+  const taggedThreads = SqlSchema.findAll({
+    Request: Schema.Struct({}),
+    Result: TaggedThreadRow,
+    execute: () => sql`
+      SELECT threads.thread_id AS "threadId", json_extract(threads.payload_json, '$.tags') AS tags
+      FROM orchestration_v2_projection_threads AS threads
+      WHERE ${searchableThreadCondition(sql, "threads")}
+        AND json_array_length(threads.payload_json, '$.tags') > 0
     `,
   });
 
@@ -1007,10 +1044,19 @@ export const make = Effect.gen(function* () {
           has("orchestration_v2_message_cjk_search"),
         );
         if (messageSearch === null) return [];
+        const hasTags = threadTagFilter(input.query);
+        const taggedThreadIds =
+          hasTags === null
+            ? undefined
+            : (yield* taggedThreads({}))
+                .filter((row) => hasTags(row.tags))
+                .map((row) => row.threadId);
+        if (taggedThreadIds?.length === 0) return [];
         return yield* searchRows({
           ...messageSearch,
           projectIds: input.projectIds,
           excludedThreadIds: [...(input.excludedThreadIds ?? [])],
+          ...(taggedThreadIds === undefined ? {} : { taggedThreadIds }),
         });
       }),
     );
@@ -1162,6 +1208,7 @@ export const make = Effect.gen(function* () {
           createdBy,
           pinnedAt,
           settledOverride,
+          tags,
         ]): TitleCandidateSubject => {
           const opens = decodeOpens(rawOpens);
           const createdAtIso = DateTime.formatIso(createdAt);
@@ -1176,6 +1223,7 @@ export const make = Effect.gen(function* () {
               id,
               title,
               branch,
+              ...(tags?.length ? { tags } : {}),
               projectTitle: row.projectTitle,
               pullRequests: threadSearchPullRequests({
                 pullRequests: pullRequests ?? undefined,
@@ -1280,6 +1328,7 @@ export const make = Effect.gen(function* () {
           createdAt,
           createdBy,
           pinnedAt,
+          tags,
         ]): OlderSettledSubject => {
           const opens = decodeOpens(rawOpens);
           return {
@@ -1292,6 +1341,7 @@ export const make = Effect.gen(function* () {
               id: row.id,
               title,
               branch,
+              ...(tags?.length ? { tags } : {}),
               projectTitle: row.projectTitle,
               environmentLabel,
               pullRequests: threadSearchPullRequests({
