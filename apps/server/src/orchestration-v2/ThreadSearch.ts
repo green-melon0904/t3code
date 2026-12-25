@@ -2,6 +2,7 @@ import { graphemeBounds } from "@t3tools/shared/graphemes";
 
 import { IsoDateTime, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ThreadIssueLink } from "@t3tools/contracts/issue";
+import { StoredThreadTags } from "@t3tools/contracts/threadTags";
 import {
   OrchestrationV2AppThreadJson,
   OrchestrationV2ThreadOpens,
@@ -456,7 +457,7 @@ export const olderSettledTitleCandidatesQuery = (
     json_extract(
       threads.payload_json,
       '$.title', '$.branch', '$.pullRequests', '$.linkedPullRequest', '$.branchPullRequest',
-      '$.issues', '$.opens', '$.createdAt', '$.createdBy', '$.pinnedAt'
+      '$.issues', '$.opens', '$.createdAt', '$.createdBy', '$.pinnedAt', '$.tags'
     ) AS fields,
     projects.title AS "projectTitle"
   FROM orchestration_v2_projection_threads AS threads
@@ -736,6 +737,7 @@ const decodeOlderSettledFields = Schema.decodeUnknownEffect(
       IsoDateTime,
       Schema.NullOr(Schema.String),
       Schema.NullOr(Schema.String),
+      Schema.NullOr(StoredThreadTags),
     ]),
   ),
 );
@@ -768,6 +770,7 @@ const decodeTitleCandidateFields = Schema.decodeUnknownEffect(
       appThreadFields.createdBy,
       Schema.NullOr(Schema.DateTimeUtcFromString),
       Schema.NullOr(Schema.Literals(["settled", "active"])),
+      Schema.NullOr(StoredThreadTags),
     ]),
   ),
 );
@@ -920,7 +923,7 @@ export const make = Effect.gen(function* () {
           threads.payload_json,
           '$.id', '$.projectId', '$.title', '$.branch', '$.pullRequests', '$.linkedPullRequest',
           '$.branchPullRequest', '$.issues', '$.opens', '$.createdAt', '$.createdBy', '$.pinnedAt',
-          '$.settledOverride'
+          '$.settledOverride', '$.tags'
         ) END AS fields,
         projects.title AS "projectTitle"
       FROM orchestration_v2_projection_threads AS threads
@@ -1162,6 +1165,7 @@ export const make = Effect.gen(function* () {
           createdBy,
           pinnedAt,
           settledOverride,
+          tags,
         ]): TitleCandidateSubject => {
           const opens = decodeOpens(rawOpens);
           const createdAtIso = DateTime.formatIso(createdAt);
@@ -1176,6 +1180,7 @@ export const make = Effect.gen(function* () {
               id,
               title,
               branch,
+              ...(tags?.length ? { tags } : {}),
               projectTitle: row.projectTitle,
               pullRequests: threadSearchPullRequests({
                 pullRequests: pullRequests ?? undefined,
@@ -1280,6 +1285,7 @@ export const make = Effect.gen(function* () {
           createdAt,
           createdBy,
           pinnedAt,
+          tags,
         ]): OlderSettledSubject => {
           const opens = decodeOpens(rawOpens);
           return {
@@ -1292,6 +1298,7 @@ export const make = Effect.gen(function* () {
               id: row.id,
               title,
               branch,
+              ...(tags?.length ? { tags } : {}),
               projectTitle: row.projectTitle,
               environmentLabel,
               pullRequests: threadSearchPullRequests({

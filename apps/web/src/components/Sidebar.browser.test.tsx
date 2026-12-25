@@ -1213,6 +1213,7 @@ describe("sidebar thread card layout", () => {
           "subagents",
           "pullRequest",
           "issues",
+          "tags",
         ],
         keep: ["middle", "bottom"],
       },

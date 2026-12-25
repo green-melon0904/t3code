@@ -1,3 +1,4 @@
+import { threadTagsLabel } from "@t3tools/client-runtime/state/thread-tags";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ThreadRowProviderInstance } from "@t3tools/client-runtime/state/thread-provider-instance";
@@ -187,6 +188,7 @@ export interface ThreadRowItemContent {
   readonly branch: string | null;
   readonly isWorktree?: boolean;
   readonly issues: ReadonlyArray<{ readonly displayKey: string }> | undefined;
+  readonly tags?: ReadonlyArray<string> | undefined;
   /** Makes the linked issue badge a button; the settings preview leaves it inert. */
   readonly issueAction?: (() => void) | undefined;
   readonly pr: ThreadRowPrDisplay | null;
@@ -206,6 +208,7 @@ function isTextItem(token: SidebarRowToken): boolean {
   return (
     token.id === "title" ||
     token.id === "projectName" ||
+    token.id === "tags" ||
     (token.id === "environment" && token.form !== "compact") ||
     (token.id === "branch" && token.form !== "compact")
   );
@@ -367,6 +370,23 @@ export function renderThreadRowToken(
         </View>
       );
       return pr.onPress ? <Pressable onPress={pr.onPress}>{badge}</Pressable> : badge;
+    }
+    case "tags": {
+      const label = threadTagsLabel(content.tags);
+      if (label === null) return null;
+      return (
+        <Text
+          fontSize={13}
+          lineHeight={METADATA_LINE_HEIGHT}
+          color={tertiary}
+          numberOfLines={1}
+          iosRenderer="core-text"
+          ellipsizeMode="tail"
+          style={dimStyle}
+        >
+          {label}
+        </Text>
+      );
     }
     case "issues": {
       const issues = content.issues;

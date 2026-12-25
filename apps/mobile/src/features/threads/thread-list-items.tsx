@@ -1,3 +1,5 @@
+import { editThreadTags } from "./threadTagActions";
+import { threadTagsLabel } from "@t3tools/client-runtime/state/thread-tags";
 import {
   threadGroupRowLayout,
   type ThreadGroupRow,
@@ -1299,6 +1301,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
     branch: branch ?? null,
     isWorktree: false,
     issues: undefined,
+    tags: undefined,
     pr: null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
@@ -1955,6 +1958,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         title: gt({ context: "verb, thread action" })`Rename`,
         image: "square.and.pencil",
       },
+      { id: "edit-tags", title: gt`Edit tags…`, image: "tag" },
     ];
     // iOS MenuView encodes only three menu levels, so More > Organize > group
     // submenu would lose its children there.
@@ -2131,6 +2135,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "move-down") handleMoveDown();
       if (nativeEvent.event === "archive") handleArchive();
       if (nativeEvent.event === "rename") handleRename();
+      if (nativeEvent.event === "edit-tags") editThreadTags(thread, m);
       if (nativeEvent.event === "regenerate-title") handleRegenerateTitle();
       if (nativeEvent.event === "turn-into-project") void turnThreadIntoProject(thread);
       if (nativeEvent.event === "mark-unread") {
@@ -2356,6 +2361,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     branch: thread.branch,
     isWorktree: Boolean(thread.worktreePath?.trim()),
     issues: thread.issues,
+    tags: thread.tags,
     issueAction:
       !props.preview && !selectionMode && issueBadgeLabel
         ? { label: issueBadgeLabel, onPress: handleOpenIssues }
@@ -2933,6 +2939,7 @@ export interface ThreadRowItemContent {
   readonly branch: string | null;
   readonly isWorktree?: boolean;
   readonly issues: ReadonlyArray<{ readonly displayKey: string }> | undefined;
+  readonly tags: ReadonlyArray<string> | undefined;
   /** Makes the linked issue badge a button; the settings preview leaves it inert. */
   readonly issueAction?: { readonly label: string; readonly onPress: () => void } | null;
   readonly pr: ThreadPrPresentation | null;
@@ -3065,6 +3072,14 @@ export function threadRowItemNode(
           )}
         </View>
       ) : null;
+    case "tags": {
+      const label = threadTagsLabel(content.tags);
+      return label === null ? null : (
+        <Text className={cn("text-xs", tone.text)} numberOfLines={1}>
+          {label}
+        </Text>
+      );
+    }
     case "issues": {
       if (!content.issues?.[0]) return null;
       const badge = (
@@ -3193,6 +3208,7 @@ export function threadRowItemNode(
 const isTextItem = (token: SidebarRowToken) =>
   token.id === "title" ||
   token.id === "projectName" ||
+  token.id === "tags" ||
   ((token.id === "branch" || token.id === "environment") && token.form !== "compact");
 
 const VISIBLE_ROW_LINES = ["top", "middle", "bottom"] as const;

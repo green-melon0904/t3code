@@ -99,6 +99,7 @@ function useSampleChipContent(): ThreadRowItemContent {
     branch: "t3/mobile-workflows",
     isWorktree: true,
     issues: [{ displayKey: "#41" }, { displayKey: "#42" }],
+    tags: [gt({ context: "sample thread tag" })`mobile`],
     pr: presentThreadPr(
       {
         number: 18642,

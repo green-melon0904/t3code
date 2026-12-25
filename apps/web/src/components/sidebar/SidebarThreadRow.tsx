@@ -1,3 +1,4 @@
+import { threadTagsLabel } from "@t3tools/client-runtime/state/thread-tags";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -1487,6 +1488,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         }}
       />
     ) : null;
+  const tagsLabel = threadTagsLabel(thread.tags);
   const terminalStatusIcon = (
     <ThreadTerminalStatusButton
       threadRef={threadRef}
@@ -1707,6 +1709,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return prBadge;
       case "issues":
         return issueBadge;
+      case "tags":
+        return tagsLabel === null ? null : (
+          <span
+            className={cn(
+              "truncate font-normal text-secondary-label text-xs",
+              sidebarRowItemFlexClassName(token, titleStretches),
+            )}
+            dir={textDirection(tagsLabel)}
+          >
+            {tagsLabel}
+          </span>
+        );
       case "agents":
         return (
           <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center gap-1">

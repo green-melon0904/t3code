@@ -48,6 +48,7 @@ describe("buildThreadActionMenuItems", () => {
             "unsettle",
             "unsnooze",
             "rename",
+            "edit-tags",
             "regenerate-title",
             "auto-settle",
             "archive",
@@ -58,6 +59,7 @@ describe("buildThreadActionMenuItems", () => {
             "settle",
             "snooze",
             "rename",
+            "edit-tags",
             "regenerate-title",
             "auto-settle",
             "archive",
@@ -105,6 +107,7 @@ describe("buildSidebarThreadMenuItems", () => {
     expect(disabled(items)).toEqual([
       "pin",
       "rename",
+      "edit-tags",
       "regenerate-title",
       "organize",
       "group",

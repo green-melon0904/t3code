@@ -1,3 +1,4 @@
+import { editThreadTags } from "./threadTagActions.ts";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -870,6 +871,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         branch: thread.branch,
         isWorktree: Boolean(thread.worktreePath?.trim()),
         issues: thread.issues,
+        tags: thread.tags,
         issueAction: live?.onOpenIssues,
         pr:
           pr === null
@@ -1386,6 +1388,9 @@ function ThreadListRowView(props: ThreadRowData) {
       case "rename":
         void Actions.renameThread(thread);
         return;
+      case "edit-tags":
+        void editThreadTags(thread);
+        return;
       case "regenerate-title":
         void Actions.regenerateThreadTitle(thread);
         return;
@@ -1664,7 +1669,9 @@ function ThreadListRowView(props: ThreadRowData) {
   const syncStyle = syncDimmed ? OPACITY_SYNC_STYLE : OPACITY_FULL_STYLE;
   const usesCustomLayout =
     variant === "card" &&
-    !isDefaultSidebarRowLayout(context.rowLayout, MOBILE_DEFAULT_STORED_LAYOUT);
+    // The fixed default card has no place for tags.
+    (Boolean(thread.tags?.length) ||
+      !isDefaultSidebarRowLayout(context.rowLayout, MOBILE_DEFAULT_STORED_LAYOUT));
   const showsSlimIssues =
     variant !== "card" &&
     firstIssue !== undefined &&
@@ -2028,6 +2035,7 @@ function threadRowMenu(input: {
       title: m(msg({ context: "verb, thread action" })`Rename`),
       image: "square.and.pencil",
     },
+    { id: "edit-tags", title: m(msg("Edit tags…")), image: "tag" },
   ];
   const arrangeAction: RowMenuAction = {
     id: "arrange",

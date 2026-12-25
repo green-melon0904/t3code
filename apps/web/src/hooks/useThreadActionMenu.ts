@@ -1,3 +1,4 @@
+import { openThreadTagsDialog } from "../components/ThreadTagsDialog";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -313,6 +314,9 @@ export function useThreadActionMenu(input: {
           return;
         case "rename":
           onStartRename?.();
+          return;
+        case "edit-tags":
+          openThreadTagsDialog(thread);
           return;
         case "regenerate-title": {
           if (isRegeneratingTitle) return;

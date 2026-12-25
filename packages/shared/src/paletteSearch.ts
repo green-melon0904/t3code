@@ -2007,6 +2007,8 @@ export interface ThreadSearchSubject {
   readonly id?: string;
   readonly title: string;
   readonly branch?: string | null;
+  /** The user's own labels. A query word starting with "#" matches nothing else. */
+  readonly tags?: ReadonlyArray<string>;
   readonly projectTitle?: string | null;
   /** Only set with two or more environments; it tells same-named threads apart. */
   readonly environmentLabel?: string | null;
@@ -2173,6 +2175,48 @@ function parseLinkedItemQuery(normalizedQuery: string): LinkedItemQuery | null {
   return parsed;
 }
 
+interface TagQuery {
+  readonly tags: ReadonlyArray<string>;
+  /** The query's other words. */
+  readonly rest: string;
+}
+
+let lastTagQuery: { readonly query: string; readonly parsed: TagQuery | null } | undefined;
+
+// "#12" names a pull request or issue, so a tag word needs something else after the mark. Japanese
+// keyboards type the full-width mark.
+const TAG_WORD = /^[#＃][^\d#＃]/;
+
+/** The "#tag" words of a query, or null when it has none. */
+function parseTagQuery(normalizedQuery: string): TagQuery | null {
+  if (lastTagQuery?.query === normalizedQuery) return lastTagQuery.parsed;
+  const words = normalizedQuery.split(" ");
+  const tags = words.filter((word) => TAG_WORD.test(word)).map((word) => word.slice(1));
+  const parsed =
+    tags.length === 0
+      ? null
+      : { tags, rest: words.filter((word) => !TAG_WORD.test(word)).join(" ") };
+  lastTagQuery = { query: normalizedQuery, parsed };
+  return parsed;
+}
+
+/** The first tag the query names, or undefined unless the thread has a tag for each. */
+function threadTagHint(
+  names: ReadonlyArray<string>,
+  tags: ReadonlyArray<string> | undefined,
+): SearchMatchHint | undefined {
+  if (!tags?.length) return undefined;
+  const found = names.map((name) => tags.find((tag) => foldWords(tag).startsWith(name)));
+  const text = found[0];
+  if (text === undefined || found.includes(undefined)) return undefined;
+  return {
+    field: "tag",
+    label: "Tag",
+    text,
+    ranges: [{ start: 0, end: Math.min(names[0]!.length, text.length) }],
+  };
+}
+
 const linkedItemQueryNames = (
   query: LinkedItemQuery,
   key: string,
@@ -2293,7 +2337,7 @@ export interface ThreadSearchMatch {
   readonly pickedExactly?: boolean;
   /** Below the whole-name class; see `scoreThreadSearch`. */
   readonly groupQuality: number;
-  /** Linked to the pull request or issue the query names; see `rankSearchGroups`. */
+  /** Has the tag, or is linked to the pull request or issue, that the query names; see `rankSearchGroups`. */
   readonly linked?: boolean;
   /**
    * Only the thread's project or environment name matched, and the thread was not picked for
@@ -2309,6 +2353,7 @@ export interface ThreadSearchMatch {
 export type SearchMatchHintField =
   | "pull-request"
   | "issue"
+  | "tag"
   | "branch"
   | "project"
   | "environment"
@@ -2361,6 +2406,7 @@ function matchHint(
       label: "PR",
       text: `#${pullRequest.number}${pullRequest.title ? ` ${pullRequest.title}` : ""}`,
     })),
+    ...(thread.tags ?? []).map((tag) => ({ field: "tag" as const, label: "Tag", text: tag })),
     { field: "branch", label: "Branch", text: searchableBranch(thread.branch) },
     { field: "project", label: "Project", text: thread.projectTitle },
     { field: "environment", label: "Environment", text: thread.environmentLabel },
@@ -2413,6 +2459,7 @@ function threadSearchFields(thread: ThreadSearchSubject): PreparedThreadFields {
     fields.push({ value: `#${pullRequest.number}`, weight: 1 });
     if (pullRequest.title) fields.push({ value: pullRequest.title, weight: 0.5 });
   }
+  for (const tag of thread.tags ?? []) fields.push({ value: tag, weight: 0.8 });
   const branch = searchableBranch(thread.branch);
   if (branch) fields.push({ value: branch, weight: 0.6 });
   if (thread.projectTitle) {
@@ -2551,8 +2598,9 @@ function threadMaskMayMatch(
 
 /**
  * Scores a thread for a normalized query, or null when it does not match.
- * Titles and pull request numbers count fully, pull request titles and
- * branches less, project and environment names least.
+ * Titles and pull request numbers count fully, tags, pull request titles and
+ * branches less, project and environment names least. "#tag" words keep only
+ * threads with those tags.
  */
 export function scoreThreadSearch(
   normalizedQuery: string,
@@ -2567,11 +2615,20 @@ export function scoreThreadSearch(
     readonly picks?: boolean;
   },
 ): ThreadSearchMatch | null {
+  const tagQuery = parseTagQuery(normalizedQuery);
+  const tagHint = tagQuery === null ? undefined : threadTagHint(tagQuery.tags, thread.tags);
+  if (tagQuery !== null) {
+    if (tagHint === undefined) return null;
+    if (tagQuery.rest.length > 0) return scoreThreadSearch(tagQuery.rest, thread, now, options);
+  }
   const prepared = threadSearchFields(thread);
   const pq = prepareThreadQuery(normalizedQuery);
   const typos = options?.typos ?? false;
   let fieldMatch: SearchFieldsMatch | null;
-  if (prepared.maskReady && !threadMaskMayMatch(prepared, pq.fieldQueryTokens, typos)) {
+  if (
+    tagHint !== undefined ||
+    (prepared.maskReady && !threadMaskMayMatch(prepared, pq.fieldQueryTokens, typos))
+  ) {
     fieldMatch = null;
   } else {
     fieldMatch = matchSearchFields(pq.fieldQuery, prepared.fields, options, pq.fieldQueryTokens);
@@ -2580,13 +2637,14 @@ export function scoreThreadSearch(
     }
   }
   const linkedHint =
-    pq.linkedItemQuery !== null ? linkedItemHint(pq.linkedItemQuery, thread) : undefined;
+    tagHint ??
+    (pq.linkedItemQuery !== null ? linkedItemHint(pq.linkedItemQuery, thread) : undefined);
   const referenceMatch =
     fieldMatch !== null || linkedHint !== undefined || !pq.canMatchReference
       ? null
       : matchReference(pq.referenceQuery, pq.referenceAnywhere, thread);
-  // A thread linked to the pull request or issue the query names ranks above every
-  // thread that only mentions it; see `rankSearchGroups`.
+  // A thread with the tag, or linked to the pull request or issue, that the query names ranks
+  // above every thread that only mentions it; see `rankSearchGroups`.
   const match = linkedHint
     ? {
         quality: WHOLE_NAME,

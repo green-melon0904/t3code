@@ -307,6 +307,34 @@ describe("scoreThreadSearch", () => {
   });
 });
 
+describe("scoreThreadSearch with tags", () => {
+  const threads = [
+    thread("Fix login", { tags: ["bug", "needs review"] }),
+    thread("Bugfix notes", { tags: ["docs"], pullRequests: [{ number: 12, title: "Notes" }] }),
+    thread("Refactor login"),
+  ];
+
+  it.each([
+    ["#bug", ["Fix login"]],
+    ["＃BU", ["Fix login"]],
+    ["#bug #needs", ["Fix login"]],
+    ["#bug #docs", []],
+    ["#bug login", ["Fix login"]],
+    ["#bug refactor", []],
+    ["review", ["Fix login"]],
+    ["#12", ["Bugfix notes"]],
+  ])("%s", (query, titles) => {
+    expect(rankTitles(query, threads)).toEqual(titles);
+  });
+
+  it("says which tag matched", () => {
+    expect(scoreThreadSearch("#bug", threads[0]!, NOW)?.explain?.()).toMatchObject({
+      field: "tag",
+      text: "bug",
+    });
+  });
+});
+
 describe("scoreThreadSearch beyond Latin text and titles", () => {
   it("leaves out a row whose words only meet across unrelated fields", () => {
     const scattered = thread("eMudhra certificate update request", {
