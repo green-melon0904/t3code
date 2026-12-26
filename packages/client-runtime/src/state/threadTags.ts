@@ -11,6 +11,26 @@ export function knownThreadTags(threads: Iterable<Tagged>): ReadonlyArray<string
   return [...tags].sort((left, right) => left.localeCompare(right));
 }
 
+/** Tags in use on these threads, the most used first. */
+export function threadTagsByUse(threads: Iterable<Tagged>): ReadonlyArray<string> {
+  const uses = new Map<string, number>();
+  for (const thread of threads)
+    for (const tag of thread.tags ?? []) uses.set(tag, (uses.get(tag) ?? 0) + 1);
+  return [...uses]
+    .sort(([left, a], [right, b]) => b - a || left.localeCompare(right))
+    .map(([tag]) => tag);
+}
+
+/** The rows a tag filter lists. `keep` holds rows that stay whatever their tags, such as the open one. */
+export function filterThreadsByTag<T extends Tagged>(
+  threads: ReadonlyArray<T>,
+  tag: string | null,
+  keep: (thread: T) => boolean,
+): ReadonlyArray<T> {
+  if (tag === null) return threads;
+  return threads.filter((thread) => thread.tags?.includes(tag) === true || keep(thread));
+}
+
 /** A typed tag as a name: one trimmed line without the "#" it is searched with. */
 const cleanTag = (text: string): string =>
   text

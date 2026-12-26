@@ -1,4 +1,7 @@
 import { readKnownThreadTags, useThreadTagMenu } from "../hooks/useThreadTagMenu";
+import { filterThreadsByTag, threadTagsByUse } from "@t3tools/client-runtime/state/thread-tags";
+import { SidebarTagFilterBar } from "./sidebar/SidebarTagFilterBar";
+import { useSidebarTagFilterStore } from "./sidebar/sidebarTagFilter";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -455,6 +458,8 @@ interface SidebarThreadPartitionInput {
   // precise snooze-wake tick and the inbox tracker's expiry version are inputs:
   // a new key repartitions without waking the root on every wall-clock minute.
   readonly clockKey: string;
+  readonly tagFilter: string | null;
+  readonly routeRowThreadKey: string | null;
 }
 
 const EMPTY_ORDER_KEYS: ReadonlyMap<string, string | null> = new Map();
@@ -545,6 +550,7 @@ function useSidebarThreads(input: {
   readonly departingThreadKey: string | null;
   // Set in boring mode: the project groups to fold active threads into, in order.
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
+  readonly tagFilter: string | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
 }) {
@@ -559,6 +565,7 @@ function useSidebarThreads(input: {
     routeRowThreadKey,
     departingThreadKey,
     folderGroups,
+    tagFilter,
     keepEmptyFolders: keepEmpty,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
@@ -611,6 +618,8 @@ function useSidebarThreads(input: {
     optimisticDrop,
     workingShelfEnabled,
     sortActiveBySend: folderGroups !== null,
+    tagFilter,
+    routeRowThreadKey,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
@@ -622,7 +631,8 @@ function useSidebarThreads(input: {
       environmentIds: [...serverConfigs.keys()],
       scopedProjectKeys,
     }),
-    expanded: settledShelfExpanded,
+    // Paging cannot ask for one tag, so filling a filtered shelf would read the whole history.
+    expanded: settledShelfExpanded && tagFilter === null,
     visibleCount: settledVisibleCount,
   });
   const shelves = deriveThreadListShelves({
@@ -636,7 +646,8 @@ function useSidebarThreads(input: {
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
     isListedSettled: olderSettledShelf.isListed,
-    unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
+    unloadedSettledCount:
+      tagFilter === null ? olderSettledShelf.unloadedCount(partition.visibleThreads) : 0,
   });
   const olderSettledFailed = useOlderSettledShelfGrowth(
     olderSettledShelf,
@@ -697,6 +708,8 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    hasUnlistedOlderThreads:
+      tagFilter !== null && olderSettledShelf.unloadedCount(partition.visibleThreads) > 0,
     workingShelfEnabled,
     threads,
     searchableThreads:
@@ -758,6 +771,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     optimisticDrop,
     workingShelfEnabled,
     sortActiveBySend,
+    tagFilter,
+    routeRowThreadKey,
   } = input;
   const preciseNow = new Date().toISOString();
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
@@ -822,7 +837,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     connectedEnvironmentIds: input.connectedEnvironmentIds,
   });
-  return {
+  const byTag = (list: readonly EnvironmentThreadShell[]) =>
+    filterThreadsByTag(list, tagFilter, (thread) => threadShellKey(thread) === routeRowThreadKey);
+  const sections = {
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
         ? partition.pinnedThreads
@@ -831,7 +848,6 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
-    draggableThreadKeys,
     activeThreads:
       optimisticDrop?.section !== "active" || optimisticDrop.order === null
         ? partition.activeThreads
@@ -843,6 +859,15 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     workingThreads: partition.workingThreads,
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
+  };
+  return {
+    pinnedThreads: byTag(sections.pinnedThreads),
+    activeThreads: byTag(sections.activeThreads),
+    workingThreads: byTag(sections.workingThreads),
+    snoozedThreads: byTag(sections.snoozedThreads),
+    settledThreads: byTag(sections.settledThreads),
+    draggableThreadKeys,
+    tags: threadTagsByUse(partition.visibleThreads),
     visibleThreads: partition.visibleThreads,
     searchableThreads: partition.searchableThreads,
     snoozeNow: preciseNow,
@@ -1239,6 +1264,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   const allThreads = useQuietThreadShells(isSearchingThreads);
+  const selectedTag = useSidebarTagFilterStore((store) => store.tag);
+  // A tag no thread carries any more filters nothing.
+  const tagFilter =
+    selectedTag !== null &&
+    allThreads.some(
+      (thread) => thread.archivedAt === null && thread.tags?.includes(selectedTag) === true,
+    )
+      ? selectedTag
+      : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forgets a tag that left every thread, so tagging with it again later does not filter the list unasked
+  useEffect(() => {
+    if (tagFilter === null && selectedTag !== null)
+      useSidebarTagFilterStore.setState({ tag: null });
+  }, [tagFilter, selectedTag]);
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads
@@ -1514,6 +1553,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     sectionByThreadKey,
     pinnedKeys,
     activeKeys,
+    tags: listTags,
+    hasUnlistedOlderThreads,
   } = useSidebarThreads({
     projectScopeKey,
     scopedProjectKeys,
@@ -1530,6 +1571,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
+    tagFilter,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
@@ -1687,12 +1729,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
-  const { draftIds, routeDraftComposer } = useSidebarDrafts(
+  const { draftIds: scopedDraftIds, routeDraftComposer } = useSidebarDrafts(
     scopedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
     excludedEnvironmentIds,
   );
+  // Drafts carry no tags, so a tag filter keeps only the open one.
+  const draftIds =
+    tagFilter === null ? scopedDraftIds : scopedDraftIds.filter((id) => id === routeDraftIdForRows);
   // Draft rows sit above the threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
@@ -2507,20 +2552,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     !hasProjectFolders &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
-    (settledCount === 0 || scopedProjectGroups.length > 0);
+    (settledCount === 0 || (scopedProjectGroups.length > 0 && tagFilter === null));
   const showEmptyState = useComposerDraftStore(
     (store) =>
       canShowEmptyState &&
-      !Object.entries(store.draftThreadsByThreadKey).some(
-        ([draftKey, session]) =>
-          session.promotedTo == null &&
-          !excludedEnvironmentIds.has(session.environmentId) &&
-          (scopedProjectKeys === null ||
-            scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
-          (draftTerminalLabel(session, draftTerminalLabels) !== null ||
-            composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
-      ),
+      (tagFilter !== null ||
+        !Object.entries(store.draftThreadsByThreadKey).some(
+          ([draftKey, session]) =>
+            session.promotedTo == null &&
+            !excludedEnvironmentIds.has(session.environmentId) &&
+            (scopedProjectKeys === null ||
+              scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
+            (draftTerminalLabel(session, draftTerminalLabels) !== null ||
+              composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
+        )),
   );
+  const selectTag = (tag: string | null) => {
+    clearSelection();
+    scrollSidebarToTop(sidebarContentRef.current);
+    useSidebarTagFilterStore.setState({ tag });
+  };
+  const barTags =
+    tagFilter === null || listTags.includes(tagFilter) ? listTags : [tagFilter, ...listTags];
+  // Search reads "#12" as a pull request and splits at spaces, so it gets the tag's first word.
+  const tagSearchWord = tagFilter?.split(/\s+/)[0];
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
       list: readonly EnvironmentThreadShell[],
@@ -3855,6 +3910,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
+            {showThreadList && barTags.length > 0 ? (
+              <SidebarTagFilterBar tags={barTags} selected={tagFilter} onSelect={selectTag} />
+            ) : null}
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
                 <SharedTooltipTrigger
@@ -3979,6 +4037,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   >
                     <PlusIcon className="-mx-0.5 size-3" />
                     <T>Add project</T>
+                  </button>
+                </>
+              ) : tagFilter !== null ? (
+                <>
+                  <span>{gt`No threads with #${{ tag: tagFilter }}`}</span>
+                  <button
+                    type="button"
+                    onClick={() => selectTag(null)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                  >
+                    <T>Show all threads</T>
                   </button>
                 </>
               ) : scopedProjectGroups.length > 0 ? (
@@ -4512,6 +4581,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </ul>
               </SidebarSortableContext>
             </DndContext>
+          ) : null}
+          {showThreadList &&
+          hasUnlistedOlderThreads &&
+          tagSearchWord &&
+          !/^\d/.test(tagSearchWord) ? (
+            <div className="flex justify-center px-2 py-2">
+              <Button
+                size="xs-multiline"
+                variant="ghost-muted"
+                onClick={() => changeThreadSearch(`#${tagSearchWord}`)}
+              >
+                <span className="text-xs font-normal">{gt`Search #${{ tag: tagFilter }} for older threads`}</span>
+              </Button>
+            </div>
           ) : null}
         </SidebarGroup>
       </SidebarContent>
