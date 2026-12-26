@@ -1,6 +1,7 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -18,6 +19,11 @@ const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
+  tags: [] as string[],
+  knownTags: ["bug", "勉強"],
+  tagEdits: [] as unknown[],
+  failTag: false,
+  toasts: [] as unknown[],
   completed: deferred<void>(),
   show: vi.fn<
     (
@@ -39,7 +45,9 @@ vi.mock("gt-react", async (importOriginal) => {
 vi.mock("../components/customSnoozeDialogStore", () => ({
   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
 }));
-vi.mock("../components/ThreadTagsDialog", () => ({ openThreadTagsDialog: vi.fn() }));
+vi.mock("../components/ThreadTagsDialog", () => ({
+  openThreadTagsDialog: () => recordEffect("edit-tags"),
+}));
 vi.mock("../components/ThreadGroupDialog", () => ({
   joinableGroups: () => [],
   openThreadGroupDialog: vi.fn(),
@@ -60,6 +68,7 @@ vi.mock("../state/session", () => ({
   readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
 }));
 vi.mock("../state/entities", () => ({
+  readThreadShells: () => [{ tags: state.knownTags }],
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,
   readThreadShell: () => ({
@@ -72,6 +81,7 @@ vi.mock("../state/entities", () => ({
     lineage: { relationshipToParent: null },
     runtime: null,
     latestRun: state.latestRun,
+    tags: state.tags,
   }),
   readProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
@@ -85,9 +95,17 @@ vi.mock("../state/threadHandoff", () => ({
   readCanMoveThreads: () => false,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
-vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
+vi.mock("../state/threads", () => ({
+  threadEnvironment: { updateMetadata: "metadata", setTag: "tag" },
+}));
 vi.mock("../state/use-atom-command", () => ({
-  useAtomCommand: () => async () => {
+  useAtomCommand: (command: string) => async (input: unknown) => {
+    if (command === "tag") {
+      state.tagEdits.push(input);
+      return state.failTag
+        ? AsyncResult.failure(Cause.fail(new Error("offline")))
+        : AsyncResult.success(undefined);
+    }
     recordEffect("metadata");
     return AsyncResult.success(undefined);
   },
@@ -119,7 +137,12 @@ vi.mock("../uiStateStore", () => ({
 }));
 vi.mock("../components/ui/toast", () => ({
   stackedThreadToast: (toast: unknown) => toast,
-  toastManager: { add: () => state.completed.resolve() },
+  toastManager: {
+    add: (toast: unknown) => {
+      state.toasts.push(toast);
+      state.completed.resolve();
+    },
+  },
 }));
 vi.mock("../components/Sidebar.snooze", () => ({
   resolveSnoozePresets: () => [
@@ -169,6 +192,7 @@ vi.mock("./useThreadActions", () => ({
 
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { useThreadActionMenu } from "./useThreadActionMenu";
+import { useThreadTagMenu } from "./useThreadTagMenu";
 
 const target = {
   environmentId: EnvironmentId.make("secondary"),
@@ -188,6 +212,11 @@ beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
   state.latestRun = null;
+  state.tags = [];
+  state.knownTags = ["bug", "勉強"];
+  state.tagEdits = [];
+  state.failTag = false;
+  state.toasts = [];
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
@@ -202,6 +231,53 @@ describe("thread menu permissions", () => {
     choice.resolve(action);
     await state.completed.promise;
     expect(state.effects).toEqual([]);
+  });
+});
+
+describe("thread tag actions", () => {
+  it.each([
+    ["tag:add:bug", true],
+    ["tag:remove:bug", false],
+  ] as const)("%s saves immediately on the thread's environment", async (action, tagged) => {
+    state.granted.add("secondary");
+    const menu = createMenu().readMenu();
+    await menu?.run(action);
+    expect(state.tagEdits).toEqual([
+      { environmentId: "secondary", input: { threadId: "thread", tag: "bug", tagged } },
+    ]);
+    expect(state.toasts).toEqual([]);
+  });
+
+  it("reports a failed tag command and checks permission again after the menu closes", async () => {
+    state.granted.add("secondary");
+    state.failTag = true;
+    await createMenu().readMenu()?.run("tag:add:bug");
+    expect(state.toasts).toEqual([
+      { type: "error", title: "Could not update tags", description: "offline" },
+    ]);
+    state.tagEdits = [];
+    state.show.mockImplementation(async () => {
+      state.granted.delete("secondary");
+      return "tag:add:bug";
+    });
+    await useThreadTagMenu().open(
+      { environmentId: target.environmentId, id: target.threadId, tags: [] },
+      position,
+      "keyboard",
+    );
+    expect(state.tagEdits).toEqual([]);
+  });
+
+  it("opens the existing dialog directly when there are no known tags", async () => {
+    state.granted.add("secondary");
+    state.knownTags = [];
+    await useThreadTagMenu().open(
+      { environmentId: target.environmentId, id: target.threadId, tags: [] },
+      position,
+      "mouse",
+    );
+    expect(state.show).not.toHaveBeenCalled();
+    expect(state.effects).toEqual(["edit-tags"]);
   });
 });
 

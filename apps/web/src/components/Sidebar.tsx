@@ -1,4 +1,4 @@
-import { openThreadTagsDialog } from "./ThreadTagsDialog";
+import { readKnownThreadTags, useThreadTagMenu } from "../hooks/useThreadTagMenu";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -1015,6 +1015,7 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
   const messages = useMessages();
+  const tagMenu = useThreadTagMenu();
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
   const excludedEnvironmentIds = new Set(excludedIds);
   const {
@@ -3436,6 +3437,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   threadRef.environmentId,
                   AuthOrchestrationOperateScope,
                 ),
+                tags: thread.tags ?? [],
+                knownTags: readKnownThreadTags(),
                 canTriage: threadTriagePermitted(threadRef.environmentId),
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
@@ -3485,6 +3488,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
         )
           return;
+        if (await tagMenu.run(thread, clicked.value)) return;
         if (clicked.value?.startsWith("snooze:")) {
           const preset =
             clicked.value === "snooze:custom"
@@ -3547,9 +3551,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
-            return;
-          case "edit-tags":
-            openThreadTagsDialog(thread);
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);

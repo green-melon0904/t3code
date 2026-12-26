@@ -87,6 +87,30 @@ describe("buildThreadActionMenuItems", () => {
 });
 
 describe("buildSidebarThreadMenuItems", () => {
+  it.each([buildSidebarThreadMenuItems, buildThreadActionMenuItems])(
+    "shares the tag submenu and locks every tag action without permission (%s)",
+    (build) => {
+      for (const canOperate of [true, false]) {
+        const items = build({
+          ...baseState,
+          canOperate,
+          tags: ["勉強"],
+          knownTags: ["bug", "勉強"],
+          confirmsDelete: true,
+        });
+        const tags = items.find((item) => item.id === "tags");
+        expect(tags?.disabled === true).toBe(!canOperate);
+        expect(
+          tags?.children?.map(({ id, checked, disabled }) => [id, checked, disabled === true]),
+        ).toEqual([
+          ["tag:add:bug", false, !canOperate],
+          ["tag:remove:勉強", true, !canOperate],
+          ["edit-tags", undefined, !canOperate],
+        ]);
+      }
+    },
+  );
+
   it("keeps guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({
       ...baseState,

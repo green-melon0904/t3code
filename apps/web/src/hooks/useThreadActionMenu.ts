@@ -1,4 +1,4 @@
-import { openThreadTagsDialog } from "../components/ThreadTagsDialog";
+import { readKnownThreadTags, useThreadTagMenu } from "./useThreadTagMenu";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -107,6 +107,7 @@ export function useThreadActionMenu(input: {
     turnThreadIntoProject,
   } = useThreadActions();
   const setThreadGroups = useSetThreadGroups();
+  const tagMenu = useThreadTagMenu();
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -152,6 +153,8 @@ export function useThreadActionMenu(input: {
     const items = buildThreadActionMenuItems(
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
+        tags: thread.tags ?? [],
+        knownTags: readKnownThreadTags(),
         canTriage: threadTriagePermitted(threadRef.environmentId),
         canFind: onFind !== undefined,
         // With Labs off, an open window still offers its way back.
@@ -195,6 +198,7 @@ export function useThreadActionMenu(input: {
         );
         return;
       }
+      if (await tagMenu.run(thread, action)) return;
       if (action.startsWith("snooze:")) {
         const preset =
           action === "snooze:custom"
@@ -315,9 +319,6 @@ export function useThreadActionMenu(input: {
           return;
         case "rename":
           onStartRename?.();
-          return;
-        case "edit-tags":
-          openThreadTagsDialog(thread);
           return;
         case "regenerate-title": {
           if (isRegeneratingTitle) return;

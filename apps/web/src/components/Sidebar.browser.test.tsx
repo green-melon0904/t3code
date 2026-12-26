@@ -1761,6 +1761,36 @@ describe("sidebar thread hover card", () => {
       );
     await expect.poll(() => cardLine()?.getAttribute("dir")).toBe("rtl");
   });
+
+  it("shows all thread tags below the title before the project name", async () => {
+    const activeProject = project("active");
+    const tags = ["bug", "review-needed", "a".repeat(80), "last-tag"];
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      { ...threadShell(activeProject.id, 0), tags },
+    ]);
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+
+    await userEvent.hover(screen.getByText("Thread 0").first());
+
+    const popup = () => document.querySelector<HTMLElement>('[data-slot="tooltip-popup"]');
+    const truncatedText = () =>
+      Array.from(popup()?.querySelectorAll(".truncate") ?? []).map(
+        (element) => element.textContent,
+      );
+    await expect
+      .poll(truncatedText)
+      .toEqual(["Thread 0", ...tags.map((tag) => `#${tag}`), "active"]);
+    const chips = Array.from(popup()!.querySelectorAll(".truncate")).slice(1, -1);
+    expect(chips[0]!.parentElement!.className).toContain("flex-wrap");
+    expect(chips[2]!.className).toContain("truncate");
+  });
 });
 
 describe("sidebar thread project name", () => {

@@ -5,6 +5,7 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
+import { buildThreadTagSubmenu, type ThreadTagMenuId } from "./threadTagMenu";
 
 export type ThreadActionMenuId =
   | "find"
@@ -24,7 +25,7 @@ export type ThreadActionMenuId =
   | "unsnooze"
   | GroupMenuId
   | "rename"
-  | "edit-tags"
+  | ThreadTagMenuId
   | "regenerate-title"
   | "mark-unread"
   | "organize"
@@ -106,6 +107,8 @@ export function buildDraftActionMenuItems(
 
 export interface ThreadActionMenuState {
   readonly canOperate: boolean;
+  readonly tags?: ReadonlyArray<string>;
+  readonly knownTags?: ReadonlyArray<string>;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
@@ -473,7 +476,7 @@ export function buildSidebarThreadMenuItems(
         label: resolve(msg("Rename…")),
         disabled: state.canRename === false,
       },
-      { id: "edit-tags", label: resolve(msg("Edit tags…")) },
+      buildThreadTagSubmenu(state.tags ?? [], state.knownTags ?? [], resolve),
       ...(state.supports.titleRegeneration
         ? [
             {
@@ -614,7 +617,7 @@ export function buildThreadActionMenuItems(
       disabled: state.canRename === false,
       separatorBefore: true,
     },
-    { id: "edit-tags", label: resolve(msg("Edit tags…")), icon: "tag" },
+    { ...buildThreadTagSubmenu(state.tags ?? [], state.knownTags ?? [], resolve), icon: "tag" },
     ...(state.supports.titleRegeneration
       ? [
           {
