@@ -71,12 +71,16 @@ export interface ThreadTitleGenerationInput {
   forkSource?: ThreadTitleForkSource | undefined;
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
   instructions?: string | undefined;
+  /** Asks for thread tags too, preferring these. Absent asks for no tags. */
+  existingTags?: ReadonlyArray<string> | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
 }
 
 export interface ThreadTitleGenerationResult {
   title: string;
+  /** Raw suggestions, only when `existingTags` was given. */
+  tags?: ReadonlyArray<string> | undefined;
   needsRefinement?: boolean | undefined;
   /** The model would not title the thread, so `title` is not one. */
   declined?: boolean | undefined;

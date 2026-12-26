@@ -663,6 +663,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.confirmQuit !== DEFAULT_UNIFIED_SETTINGS.confirmQuit ? [gt`Quit shortcut`] : []),
     ...(isTextGenerationModelDirty ? [gt`Text generation model`] : []),
+    ...(settings.threadAutoTagging !== DEFAULT_UNIFIED_SETTINGS.threadAutoTagging
+      ? [gt`Tag new threads with AI`]
+      : []),
     ...(settings.threadTitleInstructions !== DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions
       ? [gt`Thread title instructions`]
       : []),
@@ -786,6 +789,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
       textGenerationModelSelection: DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection,
       threadTitleInstructions: DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions,
+      threadAutoTagging: DEFAULT_UNIFIED_SETTINGS.threadAutoTagging,
       sidebarRowLayout: DEFAULT_UNIFIED_SETTINGS.sidebarRowLayout,
       sidebarRowLayoutSetAt: localSidebarRowLayoutSetAt(),
       ...RESET_THREAD_DETAILS_ITEMS,
@@ -2514,6 +2518,32 @@ export function ThreadsSettingsPanel() {
           }
         />
         <PromptSuggestionsRow />
+        <SettingsRow
+          serverScoped
+          settingKeys={["threadAutoTagging"]}
+          {...setting("thread-auto-tagging")}
+          description={gt`Picks tags from your existing ones, or adds one, when a thread gets its title.`}
+          resetAction={
+            settings.threadAutoTagging !== DEFAULT_UNIFIED_SETTINGS.threadAutoTagging ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset automatic tagging to default`}
+                onClick={() =>
+                  updateSettings({
+                    threadAutoTagging: DEFAULT_UNIFIED_SETTINGS.threadAutoTagging,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["threadAutoTagging"]}
+              checked={settings.threadAutoTagging}
+              onCheckedChange={(checked) => updateSettings({ threadAutoTagging: Boolean(checked) })}
+              aria-label={gt`Tag new threads with AI`}
+            />
+          }
+        />
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
         >

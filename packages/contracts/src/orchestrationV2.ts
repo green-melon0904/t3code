@@ -4569,6 +4569,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
+  suggestThreadTags: "orchestration.suggestThreadTags",
   searchThread: "orchestration.searchThread",
   searchThreadStream: "orchestration.searchThreadStream",
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
@@ -4815,6 +4816,16 @@ export type OrchestrationV2GetWorktreeThreadIdsInput =
  * before it, which shells that omit older settled threads leave out. Send that and the other extra
  * keys only to servers that advertise `shellOlderSettled`.
  */
+export const OrchestrationV2SuggestThreadTagsInput = Schema.Struct({ threadId: ThreadId });
+export const OrchestrationV2SuggestThreadTagsResult = Schema.Struct({
+  /** The tags this call put on the thread. */
+  tags: Schema.Array(Schema.String),
+});
+export class OrchestrationV2SuggestThreadTagsError extends Schema.TaggedError<OrchestrationV2SuggestThreadTagsError>()(
+  "OrchestrationV2SuggestThreadTagsError",
+  { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
+) {}
+
 export const OrchestrationV2SearchThreadsInput = Schema.Struct({
   ...OrchestrationSearchThreadsInput.fields,
   olderSettledBefore: Schema.optionalKey(IsoDateTime),

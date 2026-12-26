@@ -17,7 +17,7 @@ import type { ServerSettingsError } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import type * as DateTime from "effect/DateTime";
+import * as DateTime from "effect/DateTime";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -30,9 +30,16 @@ import type { OrchestratorV2Error } from "./Orchestrator.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { forkInheritedRunOrdinals, ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { mostUsedThreadTags, pickSuggestedTags } from "./suggestedThreadTags.ts";
 
 import { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
 import { timeoutResponse } from "@t3tools/provider-core/server/textGenerationOperations";
+
+type ExecuteError =
+  | OrchestratorV2Error
+  | ProjectStore.ProjectStoreV2Error
+  | ServerSettingsError
+  | ThreadManagementService.ThreadManagementProviderInstanceDisabledError;
 
 export class ThreadTitleRegenerationService extends Context.Service<
   ThreadTitleRegenerationService,
@@ -43,19 +50,17 @@ export class ThreadTitleRegenerationService extends Context.Service<
       readonly kind:
         | { readonly type: "initial"; readonly messageId: MessageId }
         | { readonly type: "regenerate" };
-    }) => Effect.Effect<
-      void,
-      | OrchestratorV2Error
-      | ProjectStore.ProjectStoreV2Error
-      | ServerSettingsError
-      | ThreadManagementService.ThreadManagementProviderInstanceDisabledError
-    >;
+    }) => Effect.Effect<void, ExecuteError>;
+    /** Asks the model to tag an existing thread. Only adds, and returns what it added. */
+    readonly suggestTags: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<string>, ExecuteError | TextGenerationError>;
   }
 >()("t3/orchestration-v2/ThreadTitleRegenerationService") {}
 
 type Outcome =
-  | { readonly status: "renamed"; readonly title: string }
-  | { readonly status: "unchanged" }
+  | { readonly status: "renamed"; readonly title: string; readonly tags?: ReadonlyArray<string> }
+  | { readonly status: "unchanged"; readonly tags?: ReadonlyArray<string> }
   | { readonly status: "failed"; readonly message: string };
 
 const MAX_FAILURE_MESSAGE_LENGTH = 300;
@@ -126,6 +131,17 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // Storage cleanup removes worktrees but keeps the path; CLIs cannot spawn in a missing cwd.
+  const generationCwd = Effect.fn("ThreadTitleRegenerationService.generationCwd")(function* (
+    worktreePath: string | null,
+    workspaceRoot: string,
+  ) {
+    const worktreeExists =
+      worktreePath !== null &&
+      (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
+    return worktreeExists ? worktreePath : workspaceRoot;
+  });
+
   // A fork starts with no messages of its own, so its subject lives in the history it inherited.
   const forkSource = Effect.fn("ThreadTitleRegenerationService.forkSource")(function* (
     thread: OrchestrationV2AppThread,
@@ -151,6 +167,86 @@ const make = Effect.gen(function* () {
     return title === undefined || context.message.length === 0
       ? undefined
       : { title, history: context.message };
+  });
+
+  const knownTags = Effect.fn("ThreadTitleRegenerationService.knownTags")(function* () {
+    const snapshot = yield* threads.getShellSnapshot({ location: "active" });
+    return mostUsedThreadTags(snapshot.threads);
+  });
+
+  const addTags = Effect.fn("ThreadTitleRegenerationService.addTags")(function* (
+    threadId: ThreadId,
+    requestId: CommandId,
+    tags: ReadonlyArray<string>,
+  ) {
+    yield* Effect.forEach(
+      tags,
+      (tag, index) =>
+        threads.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make(`${requestId}:tag:${index}`),
+          threadId,
+          tag,
+          tagged: true,
+        }),
+      { discard: true },
+    );
+  });
+
+  const suggestTags: ThreadTitleRegenerationService["Service"]["suggestTags"] = Effect.fn(
+    "ThreadTitleRegenerationService.suggestTags",
+  )(function* (threadId) {
+    const projection = yield* threads.getThreadRecords(threadId, ["messages"], {
+      messageRoles: ["user", "assistant"],
+    });
+    const thread = projection.thread;
+    const project = yield* projects.get(thread.projectId);
+    const context = formatThreadTitleContext(
+      projection.messages.filter((message) => !message.streaming),
+    );
+    if (
+      Option.isNone(project) ||
+      (context.message.length === 0 && context.attachments.length === 0)
+    ) {
+      return yield* new TextGenerationError({
+        operation: "generateThreadTitle",
+        detail: "This thread has no messages to tag yet.",
+      });
+    }
+    const existingTags = yield* knownTags();
+    const settings = resolveProjectSettings(
+      yield* serverSettings.getSettings,
+      thread.projectId,
+    ).settings;
+    // The title call with tags asked for; only the tags are used.
+    const result = yield* textGeneration
+      .generateThreadTitle({
+        cwd: yield* generationCwd(thread.worktreePath, project.value.workspaceRoot),
+        message: context.message,
+        projectTitle: project.value.title,
+        previousTitle: thread.title,
+        attachments: context.attachments,
+        existingTags,
+        modelSelection: settings.textGenerationModelSelection,
+        projectId: thread.projectId,
+      })
+      .pipe(
+        timeoutResponse({
+          operation: "generateThreadTitle",
+          responseTimeout: INITIAL_TITLE_TIMEOUT,
+        }),
+      );
+    const current = (yield* threads.getThreadRecords(threadId, [])).thread.tags ?? [];
+    const added = pickSuggestedTags(result.tags ?? [], existingTags).filter(
+      (tag) => !current.includes(tag),
+    );
+    const now = yield* DateTime.now;
+    yield* addTags(
+      threadId,
+      CommandId.make(`suggest-tags:${threadId}:${DateTime.toEpochMillis(now)}`),
+      added,
+    );
+    return added;
   });
 
   const execute: ThreadTitleRegenerationService["Service"]["execute"] = Effect.fn(
@@ -218,17 +314,21 @@ const make = Effect.gen(function* () {
         projection.thread.projectId,
       ).settings;
       // Storage cleanup removes worktrees but keeps the path; CLIs cannot spawn in a missing cwd.
-      const worktreePath = projection.thread.worktreePath;
-      const worktreeExists =
-        worktreePath !== null &&
-        (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
+      // Only a new, untagged thread is tagged by itself; a tag the user put stays the only one.
+      const existingTags =
+        input.kind.type === "initial" &&
+        settings.threadAutoTagging &&
+        !projection.thread.tags?.length
+          ? yield* knownTags()
+          : undefined;
       const result = yield* textGeneration.generateThreadTitle({
-        cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
+        cwd: yield* generationCwd(projection.thread.worktreePath, project.value.workspaceRoot),
         message: context.message,
         projectTitle: project.value.title,
         attachments: context.attachments,
         ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
         ...(inherited === undefined ? {} : { forkSource: inherited }),
+        ...(existingTags === undefined ? {} : { existingTags }),
         instructions: settings.threadTitleInstructions,
         modelSelection: settings.textGenerationModelSelection,
         projectId: projection.thread.projectId,
@@ -240,10 +340,12 @@ const make = Effect.gen(function* () {
         };
       }
       const generatedTitle = result.title.trim();
+      const tags =
+        existingTags === undefined ? [] : pickSuggestedTags(result.tags ?? [], existingTags);
       return generatedTitle === "New thread" ||
         (input.kind.type === "regenerate" && generatedTitle === projection.thread.title.trim())
-        ? { status: "unchanged" as const }
-        : { status: "renamed" as const, title: result.title };
+        ? { status: "unchanged" as const, tags }
+        : { status: "renamed" as const, title: result.title, tags };
     }).pipe(
       Effect.retry({
         times: input.kind.type === "initial" ? 2 : 0,
@@ -269,9 +371,22 @@ const make = Effect.gen(function* () {
       return;
     }
     yield* complete({ ...input, outcome });
+    if (outcome.status === "failed" || !outcome.tags?.length) return;
+    // Tags are a bonus on top of the title: failing to add them must not rerun the generation.
+    yield* Effect.gen(function* () {
+      const { thread } = yield* threads.getThreadRecords(input.threadId, []);
+      if (thread.tags?.length) return;
+      yield* addTags(input.threadId, input.requestId, outcome.tags ?? []);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("Thread auto tagging failed", { threadId: input.threadId, cause }),
+      ),
+    );
   });
 
-  return ThreadTitleRegenerationService.of({ execute });
+  return ThreadTitleRegenerationService.of({ execute, suggestTags });
 });
 
 export const layer = Layer.effect(ThreadTitleRegenerationService, make);

@@ -643,4 +643,52 @@ describe("ThreadTitleRegenerationService", () => {
       }).pipe(Effect.provide(harness.layer));
     }),
   );
+
+  it.effect("tags a new thread from the tags in use, and leaves a tagged one alone", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness({
+        generateTitle: () =>
+          Effect.succeed({ title: "Generated title", tags: ["#Bug", "login", "extra"] }),
+      });
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const older = yield* createThread({
+          command: "command:title:tags:older",
+          thread: "thread:title:tags:older",
+        });
+        yield* threads.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make("command:title:tags:older:tag"),
+          threadId: older,
+          tag: "bug",
+          tagged: true,
+        });
+        const threadId = yield* createThread({
+          command: "command:title:tags:create",
+          thread: "thread:title:tags",
+        });
+        yield* dispatchUserMessage({
+          command: "command:title:tags:message",
+          threadId,
+          text: "Fix the flaky login test",
+        });
+        const requestId = yield* armRegeneration({ command: "command:title:tags", threadId });
+        const messageId = MessageId.make("command:title:tags:message:message");
+        yield* service.execute({ threadId, requestId, kind: { type: "initial", messageId } });
+
+        const tagged = yield* threads.getThreadRecords(threadId, []);
+        assert.deepEqual(tagged.thread.tags, ["bug", "login"]);
+        assert.deepEqual(harness.generateThreadTitle.mock.calls[0]?.[0]?.existingTags, ["bug"]);
+
+        const again = yield* armRegeneration({ command: "command:title:tags:again", threadId });
+        yield* service.execute({
+          threadId,
+          requestId: again,
+          kind: { type: "initial", messageId },
+        });
+        assert.isUndefined(harness.generateThreadTitle.mock.calls[1]?.[0]?.existingTags);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
 });

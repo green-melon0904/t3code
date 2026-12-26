@@ -48,7 +48,7 @@ describe("buildThreadActionMenuItems", () => {
             "unsettle",
             "unsnooze",
             "rename",
-            "edit-tags",
+            "tags",
             "regenerate-title",
             "auto-settle",
             "archive",
@@ -59,7 +59,7 @@ describe("buildThreadActionMenuItems", () => {
             "settle",
             "snooze",
             "rename",
-            "edit-tags",
+            "tags",
             "regenerate-title",
             "auto-settle",
             "archive",
@@ -105,6 +105,7 @@ describe("buildSidebarThreadMenuItems", () => {
         ).toEqual([
           ["tag:add:bug", false, !canOperate],
           ["tag:remove:勉強", true, !canOperate],
+          ["suggest-tags", undefined, !canOperate],
           ["edit-tags", undefined, !canOperate],
         ]);
       }
@@ -131,6 +132,8 @@ describe("buildSidebarThreadMenuItems", () => {
     expect(disabled(items)).toEqual([
       "pin",
       "rename",
+      "tags",
+      "suggest-tags",
       "edit-tags",
       "regenerate-title",
       "organize",

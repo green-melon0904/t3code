@@ -3,6 +3,9 @@ import {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
   OrchestrationV2SearchThreadsInput,
+  OrchestrationV2SuggestThreadTagsError,
+  OrchestrationV2SuggestThreadTagsInput,
+  OrchestrationV2SuggestThreadTagsResult,
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
@@ -2426,6 +2429,15 @@ const WsOrchestrationV2SearchThreadsRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.s
   error: Schema.Union([OrchestrationSearchThreadsError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2SuggestThreadTagsRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.suggestThreadTags,
+  {
+    payload: OrchestrationV2SuggestThreadTagsInput,
+    success: OrchestrationV2SuggestThreadTagsResult,
+    error: Schema.Union([OrchestrationV2SuggestThreadTagsError, EnvironmentAuthorizationError]),
+  },
+);
+
 const WsOrchestrationV2GetArchivedShellSnapshotRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
   {
@@ -3074,6 +3086,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,
   WsOrchestrationV2SearchThreadsRpc,
+  WsOrchestrationV2SuggestThreadTagsRpc,
   WsOrchestrationV2SearchThreadRpc,
   WsOrchestrationV2SearchThreadStreamRpc,
   WsOrchestrationV2GetArchivedShellSnapshotRpc,

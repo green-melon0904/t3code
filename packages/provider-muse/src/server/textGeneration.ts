@@ -386,6 +386,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     });
     return {
       title: yield* generatedThreadTitle(generated.title),
+      ...("tags" in generated && generated.tags ? { tags: generated.tags } : {}),
       ...("declined" in generated && generated.declined ? { declined: true } : {}),
     };
   });

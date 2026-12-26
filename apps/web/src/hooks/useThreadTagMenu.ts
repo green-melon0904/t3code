@@ -12,6 +12,7 @@ import { buildThreadTagMenuItems, threadTagMenuEdit } from "../components/thread
 import { toastManager } from "../components/ui/toast";
 import { readLocalApi } from "../localApi";
 import { readThreadShell, readThreadShells } from "../state/entities";
+import { orchestrationEnvironment } from "../state/orchestration";
 import { readEnvironmentScope } from "../state/session";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -26,14 +27,48 @@ export function useThreadTagMenu() {
   const m = useMessages();
   const setTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
 
+  const suggestTags = useOrchestrationCommand(orchestrationEnvironment.suggestThreadTags, {
+    reportFailure: false,
+  });
+
   const run = async (thread: TaggedThread, action: string) => {
     const edit = threadTagMenuEdit(action);
-    if (action !== "edit-tags" && edit === null) return false;
+    if (action !== "edit-tags" && action !== "suggest-tags" && edit === null) return false;
     if (!readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)) return true;
     if (action === "edit-tags") {
       openThreadTagsDialog(
         readThreadShell(scopeThreadRef(thread.environmentId, thread.id)) ?? thread,
       );
+      return true;
+    }
+    if (action === "suggest-tags") {
+      const toastId = toastManager.add({
+        type: "loading",
+        title: m(msg("Choosing tags…")),
+        timeout: 0,
+      });
+      const result = await suggestTags({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id },
+      });
+      if (result._tag === "Failure") {
+        toastManager.update(toastId, {
+          type: "error",
+          title: m(msg("Could not update tags")),
+          description:
+            thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+            m(msg("Check the connection and try again.")),
+          timeout: undefined,
+        });
+      } else {
+        const added = result.value.tags.map((tag) => `#${tag}`).join(" ");
+        toastManager.update(toastId, {
+          type: added ? "success" : "info",
+          title: added ? m(msg("Tags added")) : m(msg("No tags to add")),
+          description: added || undefined,
+          timeout: undefined,
+        });
+      }
       return true;
     }
     if (edit !== null) {
@@ -61,10 +96,6 @@ export function useThreadTagMenu() {
   ) => {
     if (!readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)) return;
     const known = readKnownThreadTags();
-    if (known.length === 0) {
-      await run(thread, "edit-tags");
-      return;
-    }
     const api = readLocalApi();
     if (!api) return;
     const clicked = await settlePromise(() =>

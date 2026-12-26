@@ -95,6 +95,9 @@ vi.mock("../state/threadHandoff", () => ({
   readCanMoveThreads: () => false,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
+vi.mock("../state/orchestration", () => ({
+  orchestrationEnvironment: { suggestThreadTags: "suggest-tags" },
+}));
 vi.mock("../state/threads", () => ({
   threadEnvironment: { updateMetadata: "metadata", setTag: "tag" },
 }));
@@ -268,15 +271,15 @@ describe("thread tag actions", () => {
     expect(state.tagEdits).toEqual([]);
   });
 
-  it("opens the existing dialog directly when there are no known tags", async () => {
+  it("offers AI and a new tag when there are no known tags", async () => {
     state.granted.add("secondary");
     state.knownTags = [];
+    state.show.mockImplementation(async () => "edit-tags");
     await useThreadTagMenu().open(
       { environmentId: target.environmentId, id: target.threadId, tags: [] },
       position,
       "mouse",
     );
-    expect(state.show).not.toHaveBeenCalled();
     expect(state.effects).toEqual(["edit-tags"]);
   });
 });

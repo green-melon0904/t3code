@@ -213,10 +213,12 @@ export function fromRunner(
         linkedContext: input.linkedContext,
         attachments: input.attachments,
         instructions: input.instructions,
+        existingTags: input.existingTags,
       }),
     });
     return {
       title: yield* generatedThreadTitle(generated.title),
+      ...("tags" in generated && generated.tags ? { tags: generated.tags } : {}),
       ...(generated.needsRefinement ? { needsRefinement: true } : {}),
       ...("declined" in generated && generated.declined ? { declined: true } : {}),
     };

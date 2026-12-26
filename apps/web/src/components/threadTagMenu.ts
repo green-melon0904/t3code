@@ -3,7 +3,12 @@ import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
 
-export type ThreadTagMenuId = "tags" | "edit-tags" | `tag:add:${string}` | `tag:remove:${string}`;
+export type ThreadTagMenuId =
+  | "tags"
+  | "edit-tags"
+  | "suggest-tags"
+  | `tag:add:${string}`
+  | `tag:remove:${string}`;
 
 export function buildThreadTagMenuItems(
   tags: ReadonlyArray<string>,
@@ -20,10 +25,11 @@ export function buildThreadTagMenuItems(
       };
     }),
     {
-      id: "edit-tags",
-      label: resolve(msg("New tag…")),
+      id: "suggest-tags",
+      label: resolve(msg("Tag with AI")),
       separatorBefore: knownTags.length > 0,
     },
+    { id: "edit-tags", label: resolve(msg("New tag…")) },
   ];
 }
 
@@ -32,13 +38,11 @@ export function buildThreadTagSubmenu(
   knownTags: ReadonlyArray<string>,
   resolve: MessageResolver = mSource,
 ): ContextMenuItem<ThreadTagMenuId> {
-  return knownTags.length === 0
-    ? { id: "edit-tags", label: resolve(msg("Edit tags…")) }
-    : {
-        id: "tags",
-        label: resolve(msg({ context: "noun, labels the user put on a thread" })`Tags`),
-        children: buildThreadTagMenuItems(tags, knownTags, resolve),
-      };
+  return {
+    id: "tags",
+    label: resolve(msg({ context: "noun, labels the user put on a thread" })`Tags`),
+    children: buildThreadTagMenuItems(tags, knownTags, resolve),
+  };
 }
 
 export function threadTagMenuEdit(action: string) {

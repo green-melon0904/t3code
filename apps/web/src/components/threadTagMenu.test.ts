@@ -12,15 +12,19 @@ describe("thread tag menus", () => {
       ["#Bug", false],
       ["#needs review", false],
       ["#tag:add:勉強, #1", true],
+      ["Tag with AI", undefined],
       ["New tag…", undefined],
     ]);
-    expect(items.slice(0, -1).map(({ id }) => threadTagMenuEdit(id))).toEqual([
+    expect(items.slice(0, -2).map(({ id }) => threadTagMenuEdit(id))).toEqual([
       { tag: "bug", tagged: false },
       { tag: "Bug", tagged: true },
       { tag: "needs review", tagged: true },
       { tag: "tag:add:勉強, #1", tagged: false },
     ]);
-    expect(items.at(-1)).toEqual({ id: "edit-tags", label: "New tag…", separatorBefore: true });
+    expect(items.slice(-2)).toEqual([
+      { id: "suggest-tags", label: "Tag with AI", separatorBefore: true },
+      { id: "edit-tags", label: "New tag…" },
+    ]);
     expect(threadTagMenuEdit("edit-tags")).toBeNull();
     expect(threadTagMenuEdit("group:bug")).toBeNull();
     expect(buildThreadTagSubmenu(["bug"], known)).toMatchObject({
@@ -28,9 +32,9 @@ describe("thread tag menus", () => {
       label: "Tags",
       children: buildThreadTagMenuItems(["bug"], known),
     });
-    expect(buildThreadTagSubmenu([], [])).toEqual({
-      id: "edit-tags",
-      label: "Edit tags…",
+    expect(buildThreadTagSubmenu([], [])).toMatchObject({
+      id: "tags",
+      children: [{ id: "suggest-tags" }, { id: "edit-tags" }],
     });
     expect(buildThreadTagMenuItems([], [])[0]?.separatorBefore).toBe(false);
   });

@@ -1179,6 +1179,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "thread-auto-tagging",
+    title: msg("Tag new threads with AI"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    searchTerms: [msg("generated thread tags labels automatic")],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",
